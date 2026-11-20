@@ -1,0 +1,73 @@
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "agribridge.fullname" . }}-api
+  labels:
+    {{- include "agribridge.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: api
+  template:
+    metadata:
+      labels:
+        {{- include "agribridge.labels" . | nindent 8 }}
+        app.kubernetes.io/component: api
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      containers:
+        - name: api
+          image: "{{ .Values.api.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.api.service.port }}
+              protocol: TCP
+
+          env:
+            {{- range $name, $value := .Values.api.env }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.api.secret.name }}
+                  key: {{ .Values.api.secret.keys.databasePassword }}
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.api.secret.name }}
+                  key: {{ .Values.api.secret.keys.jwtSecret }}
+
+            - name: SEED_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.api.secret.name }}
+                  key: {{ .Values.api.secret.keys.seedPassword }}
+
+          startupProbe:
+            httpGet:
+              path: {{ .Values.probes.api.startup.path }}
+              port: http
+            periodSeconds: {{ .Values.probes.api.startup.periodSeconds }}
+            failureThreshold: {{ .Values.probes.api.startup.failureThreshold }}
+
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.probes.api.liveness.path }}
+              port: http
+            periodSeconds: {{ .Values.probes.api.liveness.periodSeconds }}
+
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.probes.api.readiness.path }}
+              port: http
+            periodSeconds: {{ .Values.probes.api.readiness.periodSeconds }}
+
+          resources:
+            {{- toYaml .Values.resources.api | nindent 12 }}

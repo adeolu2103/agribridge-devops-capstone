@@ -1,0 +1,79 @@
+
+# Default configuration for AgriBridge
+
+replicaCount: 1
+
+image:
+  pullPolicy: IfNotPresent
+  tag: "local"
+
+api:
+  image:
+    repository: agribridge-api
+    tag: "local"
+  service:
+    port: 3000
+  env:
+    NODE_ENV: production
+    LOG_LEVEL: info
+    PORT: "3000"
+    TRUST_PROXY: "true"
+    SHUTDOWN_GRACE_MS: "10000"
+    PGHOST: agribridge-postgresql
+    PGPORT: "5432"
+    PGDATABASE: agribridge
+    PGUSER: agribridge
+    PGSSL: "false"
+    PG_POOL_MAX: "10"
+    PG_POOL_MIN: "0"
+    PG_CONNECT_TIMEOUT_MS: "5000"
+    PG_IDLE_TIMEOUT_MS: "30000"
+    PG_STATEMENT_TIMEOUT_MS: "10000"
+    REDIS_ENABLED: "true"
+    REDIS_URL: redis://agribridge-redis:6379
+    REDIS_REQUIRED: "false"
+    CACHE_TTL_SECONDS: "30"
+    TOKEN_TTL_SECONDS: "28800"
+    COOKIE_NAME: agribridge_session
+    BCRYPT_ROUNDS: "12"
+    RUN_MIGRATIONS: "false"
+    SEED_DEMO_DATA: "false"
+    COOKIE_SECURE: "true"
+  secret:
+    name: agribridge-secrets
+    keys:
+      databasePassword: PGPASSWORD
+      jwtSecret: JWT_SECRET
+      seedPassword: SEED_PASSWORD
+
+web:
+  image:
+    repository: agribridge-web
+    tag: "local"
+  service:
+    port: 80
+
+ingress:
+  enabled: true
+  className: nginx
+  host: agribridge.local
+  annotations: {}
+
+resources:
+  api: {}
+  web: {}
+
+probes:
+  api:
+    startup:
+      path: /healthz
+      periodSeconds: 2
+      failureThreshold: 40
+    liveness:
+      path: /healthz
+      periodSeconds: 10
+    readiness:
+      path: /readyz
+      periodSeconds: 5
+
+terminationGracePeriodSeconds: 30
