@@ -120,14 +120,20 @@ ordersRouter.post('/', requireRole('buyer'), asyncRoute(async (req, res) => {
 /** GET /api/orders - orders visible to the caller. */
 ordersRouter.get('/', requireAuth, asyncRoute(async (req, res) => {
   const { status } = req.query;
-  const params = [req.user.id];
+  const params = [];
   const clauses = [];
 
   // Buyers see their own orders; farmers see orders against their lots;
   // agents see everything.
-  if (req.user.role === 'buyer') clauses.push('o.buyer_id = $1');
-  else if (req.user.role === 'farmer') clauses.push('l.farmer_id = $1');
-  else clauses.push('o.id IS NOT NULL');
+  if (req.user.role === 'buyer') {
+    params.push(req.user.id);
+    clauses.push('o.buyer_id = $1');
+  } else if (req.user.role === 'farmer') {
+    params.push(req.user.id);
+    clauses.push('l.farmer_id = $1');
+  } else {
+    clauses.push('o.id IS NOT NULL');
+  }
 
   if (status) { params.push(status); clauses.push(`o.status = $${params.length}`); }
 
