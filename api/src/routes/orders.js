@@ -127,7 +127,7 @@ ordersRouter.get('/', requireAuth, asyncRoute(async (req, res) => {
   // agents see everything.
   if (req.user.role === 'buyer') clauses.push('o.buyer_id = $1');
   else if (req.user.role === 'farmer') clauses.push('l.farmer_id = $1');
-  else clauses.push('$1 IS NOT NULL');
+  else clauses.push('o.id IS NOT NULL');
 
   if (status) { params.push(status); clauses.push(`o.status = $${params.length}`); }
 
