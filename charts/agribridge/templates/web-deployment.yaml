@@ -25,5 +25,8 @@ spec:
             - name: http
               containerPort: {{ .Values.web.service.port }}
               protocol: TCP
+          env:
+            - name: API_UPSTREAM
+              value: "agribridge-api:3000"
           resources:
             {{- toYaml .Values.resources.web | nindent 12 }}
