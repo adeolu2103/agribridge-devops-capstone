@@ -31,6 +31,18 @@ export default function BuyerView() {
 
   async function order(lot) {
     const tonnage = Number(tonnages[lot.id] ?? lot.tonnage);
+    if (
+      !Number.isFinite(tonnage)
+      || tonnage < 0.5
+      || Math.round(tonnage * 2) !== tonnage * 2
+      || tonnage > Number(lot.tonnage)
+    ) {
+      setNotice({
+        kind: 'error',
+        text: `Enter a quantity in 0.5-tonne increments, from 0.5 to ${formatTonnage(lot.tonnage)}.`,
+      });
+      return;
+    }
     setPlacing(lot.id);
     setNotice(null);
     try {

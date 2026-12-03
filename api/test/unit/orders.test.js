@@ -32,6 +32,14 @@ describe('order lifecycle state machine', () => {
     expect(canTransition('MATCHED', 'PENDING')).toBe(false);
   });
 
+  it('returns no allowed transitions for an unknown status', () => {
+    expect(allowedTransitions('UNKNOWN')).toEqual([]);
+  });
+
+  it('rejects transitions from an unknown starting status', () => {
+    expect(canTransition('UNKNOWN', 'MATCHED')).toBe(false);
+  });
+
   it('treats SETTLED and CANCELLED as terminal', () => {
     expect(isTerminal('SETTLED')).toBe(true);
     expect(isTerminal('CANCELLED')).toBe(true);

@@ -1,0 +1,159 @@
+
+name: agribridge
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: agribridge-compose-postgres
+    env_file:
+      - ./postgres/.env
+    environment:
+      POSTGRES_DB: agribridge
+      POSTGRES_USER: agribridge
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agribridge -d agribridge"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: agribridge-compose-redis
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  api:
+    image: agribridge-api:local
+    container_name: agribridge-compose-api
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+      args:
+        APP_VERSION: "1.0.0"
+        GIT_SHA: ${GIT_SHA:-local-compose}
+        BUILD_DATE: ${BUILD_DATE:-local}
+        IMAGE_TAG: ${IMAGE_TAG:-local}
+    env_file:
+      - ./api/.env
+    environment:
+      NODE_ENV: production
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: agribridge
+      PGUSER: agribridge
+      REDIS_URL: redis://redis:6379
+      REDIS_REQUIRED: "false"
+      RUN_MIGRATIONS: "true"
+      SEED_DEMO_DATA: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+    restart: unless-stopped
+
+  web:
+    image: agribridge-web:local
+    container_name: agribridge-compose-web
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+      args:
+        APP_VERSION: "1.0.0"
+        GIT_SHA: ${GIT_SHA:-local-compose}
+        BUILD_DATE: ${BUILD_DATE:-local}
+        IMAGE_TAG: ${IMAGE_TAG:-local}
+    environment:
+      API_UPSTREAM: api:3000
+      NGINX_ENVSUBST_FILTER: "^API_UPSTREAM$"
+    ports:
+      - "8082:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: agribridge-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: agribridge-grafana
+    ports:
+      - "127.0.0.1:3001:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+  loki:
+    image: grafana/loki:latest
+    container_name: agribridge-loki
+    ports:
+      - "127.0.0.1:3100:3100"
+    volumes:
+      - ./monitoring/loki/loki-config.yaml:/etc/loki/local-config.yaml:ro
+      - loki_data:/loki
+    command:
+      - "-config.file=/etc/loki/local-config.yaml"
+    restart: unless-stopped
+
+  alloy:
+    image: grafana/alloy:latest
+    container_name: agribridge-alloy
+    ports:
+      - "127.0.0.1:12345:12345"
+    volumes:
+      - ./monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy_data:/var/lib/alloy/data
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    depends_on:
+      - loki
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  prometheus_data:
+  grafana_data:
+  loki_data:
+  alloy_data:

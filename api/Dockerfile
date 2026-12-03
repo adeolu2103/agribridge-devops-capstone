@@ -1,13 +1,13 @@
 # syntax=docker/dockerfile:1
 
 # ---------- Stage 1: install production dependencies ----------
-FROM node:20.11-alpine AS deps
+FROM node:22-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 # ---------- Stage 2: final runtime image ----------
-FROM node:20.11-alpine AS runtime
+FROM node:22-alpine AS runtime
 WORKDIR /app
 
 # Build-time identity (traceability ONLY, never secrets)

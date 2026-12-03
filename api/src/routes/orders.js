@@ -27,8 +27,14 @@ ordersRouter.post('/', requireRole('buyer'), asyncRoute(async (req, res) => {
   if (typeof lotId !== 'string' || !lotId) {
     return res.status(400).json({ error: 'lotId is required' });
   }
-  if (!Number.isFinite(tons) || tons <= 0) {
-    return res.status(400).json({ error: 'tonnage must be a positive number' });
+    if (
+    !Number.isFinite(tons)
+    || tons < 0.5
+    || !Number.isInteger(tons * 2)
+  ) {
+    return res.status(400).json({
+      error: 'tonnage must be at least 0.5 tonnes in 0.5-tonne increments',
+    });
   }
 
   const result = await withTransaction('orders_create_tx', async (client) => {

@@ -4,9 +4,15 @@ A marketplace connecting Nigerian smallholder farmers to institutional grain buy
 Farmers list harvested lots; buyers browse, filter and place orders against them; both
 sides track those orders through a lifecycle.
 
-This repository contains the application source only. Everything needed to build,
-package, configure, deploy, observe and operate it is yours to design and produce. A
-working application is the starting condition, not the goal.
+This repository contains the AgriBridge application and its DevOps implementation, including Docker packaging, Docker Compose, Kubernetes manifests, a Helm chart, CI workflow configuration, monitoring configuration and Terraform remote-state setup.
+
+The local development and deployment environment has been implemented and tested. The API and web application run in Docker Compose and a local Kubernetes cluster. API health and readiness checks, database and cache connectivity, Helm chart validation, and monitoring components have been verified.
+
+**Outstanding implementation work:** AWS application infrastructure provisioning, ECR image publishing, AWS Secrets Manager integration, automated AWS deployment and functional external Ingress routing remain incomplete.
+
+The Terraform configuration currently establishes the AWS provider and remote S3 state backend; it does not yet provision the application infrastructure. The GitHub Actions workflow has been written, but a successful remote workflow run has not yet been demonstrated.
+
+The sections below retain the original application requirements and project objectives. They should be read alongside the implementation status above.
 
 ---
 
@@ -22,9 +28,7 @@ Two independent components, each with its own dependency manifest and its own li
 `api/` requires Node.js 20.11.0 or newer, declared in its manifest. Both components carry
 a lockfile; reproducible dependency resolution is expected of you.
 
-There is no build output, no container definition, no orchestration manifest, no pipeline
-definition and no infrastructure code anywhere in this repository. Their absence is the
-assignment: you will produce all of them, with the toolchain set out in §4.
+The repository includes Dockerfiles, Docker Compose configuration, Kubernetes manifests, a Helm chart, a GitHub Actions CI workflow and monitoring configuration. The Terraform directory currently configures the AWS provider and remote S3 state backend; application infrastructure resources have not yet been defined. These artifacts form the current DevOps implementation, with outstanding work described above.
 
 ---
 

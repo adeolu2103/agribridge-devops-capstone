@@ -240,6 +240,18 @@ describe('the full order lifecycle against a real database', () => {
     expect(res.body.error).toMatch(/exceeds/);
   });
 
+  it('rejects invalid order tonnage', async () => {
+    for (const tonnage of [0, -1, 0.25, 0.75, 1.25]) {
+      const res = await request(app)
+        .post('/api/orders')
+        .set('Cookie', buyerCookie)
+        .send({ lotId, tonnage })
+        .expect(400);
+
+      expect(res.body.error).toMatch(/0\.5-tonne increments/);
+    }
+  });
+
   it('walks the lifecycle through to settlement', async () => {
     const steps = [
       ['MATCHED', farmerCookie],
