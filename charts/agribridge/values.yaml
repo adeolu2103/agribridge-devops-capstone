@@ -55,7 +55,7 @@ web:
 
 ingress:
   enabled: true
-  className: nginx
+  className: traefik
   host: agribridge.local
   annotations: {}
 
