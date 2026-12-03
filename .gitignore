@@ -16,3 +16,6 @@ api/reports/
 .terraform.tfstate.lock.info
 crash.log
 crash.*.log
+# Terraform plan files
+*.tfplan
+*.plan
