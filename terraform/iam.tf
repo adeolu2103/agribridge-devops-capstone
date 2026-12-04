@@ -87,3 +87,39 @@ resource "aws_iam_role_policy" "ec2_secrets_read" {
     ]
   })
 }
+resource "aws_iam_role_policy" "ec2_artifacts_read" {
+  name = "agribridge-development-artifacts-read"
+  role = aws_iam_role.ec2_ssm.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "s3:GetObject"
+        ]
+        Resource = "arn:aws:s3:::agribridge-tf-state-9a1002e8-eu-west-2/deployment-artifacts/*"
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy" "github_artifacts_upload" {
+  name = "agribridge-development-artifacts-upload"
+  role = aws_iam_role.github_actions.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "s3:PutObject",
+          "s3:AbortMultipartUpload"
+        ]
+        Resource = "arn:aws:s3:::agribridge-tf-state-9a1002e8-eu-west-2/deployment-artifacts/*"
+      }
+    ]
+  })
+}
