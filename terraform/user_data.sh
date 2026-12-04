@@ -86,6 +86,88 @@ echo "Installing K3s ${INSTALL_K3S_VERSION}..."
 
 # Download and install K3s.
 curl -sfL https://get.k3s.io | sh -
+# Install the automatic ECR credential refresh script.
+cat > /usr/local/bin/agribridge-refresh-ecr.sh <<'EOF'
+#!/bin/bash
+
+set -Eeuo pipefail
+
+export PATH="/usr/local/bin:/usr/bin:/bin"
+export AWS_REGION="eu-west-2"
+export KUBECONFIG="/etc/rancher/k3s/k3s.yaml"
+
+AWS_ACCOUNT_ID="358529446700"
+NAMESPACE="agribridge"
+
+umask 077
+WORK_DIR="$(mktemp -d)"
+chmod 700 "$WORK_DIR"
+trap 'rm -rf "$WORK_DIR"' EXIT
+
+ECR_PASSWORD_FILE="${WORK_DIR}/ecr-password"
+DOCKER_CONFIG_FILE="${WORK_DIR}/dockerconfig.json"
+
+aws ecr get-login-password \
+  --region "$AWS_REGION" \
+  > "$ECR_PASSWORD_FILE"
+
+jq -n \
+  --arg username "AWS" \
+  --rawfile password "$ECR_PASSWORD_FILE" \
+  --arg server "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com" \
+  '{
+    auths: {
+      ($server): {
+        username: $username,
+        password: ($password | rtrimstr("\n")),
+        auth: (($username + ":" + ($password | rtrimstr("\n"))) | @base64)
+      }
+    }
+  }' > "$DOCKER_CONFIG_FILE"
+
+kubectl create namespace "$NAMESPACE" \
+  --dry-run=client -o yaml | kubectl apply -f -
+
+kubectl create secret generic ecr-registry \
+  --namespace "$NAMESPACE" \
+  --type=kubernetes.io/dockerconfigjson \
+  --from-file=.dockerconfigjson="$DOCKER_CONFIG_FILE" \
+  --dry-run=client -o yaml | kubectl apply -f -
+
+echo "ECR image-pull credentials refreshed successfully."
+EOF
+
+chmod 700 /usr/local/bin/agribridge-refresh-ecr.sh
+# Create the systemd service for ECR credential refresh.
+cat > /etc/systemd/system/agribridge-ecr-refresh.service <<'EOF'
+[Unit]
+Description=Refresh AgriBridge Amazon ECR image-pull credentials
+After=k3s.service
+Requires=k3s.service
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/bin/agribridge-refresh-ecr.sh
+Restart=on-failure
+RestartSec=60
+EOF
+# Create the systemd timer for automatic ECR credential refresh.
+cat > /etc/systemd/system/agribridge-ecr-refresh.timer <<'EOF'
+[Unit]
+Description=Refresh AgriBridge ECR credentials every six hours
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=6h
+Unit=agribridge-ecr-refresh.service
+
+[Install]
+WantedBy=timers.target
+EOF
+# Register and enable the automatic ECR refresh timer.
+systemctl daemon-reload
+systemctl enable --now agribridge-ecr-refresh.timer
 
 # Confirm the Kubernetes client is available.
 kubectl version --client
