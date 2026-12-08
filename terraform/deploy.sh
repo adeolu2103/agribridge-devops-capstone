@@ -1,3 +1,4 @@
+
 #!/bin/bash
 
 set -Eeuo pipefail
@@ -5,7 +6,6 @@ set -Eeuo pipefail
 # AgriBridge deployment configuration.
 AWS_REGION="eu-west-2"
 AWS_ACCOUNT_ID="358529446700"
-SECRET_ID="agribridge/development/app"
 NAMESPACE="agribridge"
 RELEASE_NAME="agribridge"
 
@@ -34,12 +34,103 @@ echo "Starting AgriBridge deployment: ${IMAGE_TAG}"
 export KUBECONFIG="/etc/rancher/k3s/k3s.yaml"
 
 # Confirm required deployment tools are available.
-for command in aws kubectl helm jq; do
+for command in aws kubectl helm jq curl; do
   if ! command -v "$command" >/dev/null 2>&1; then
     echo "ERROR: Required command is missing: $command"
     exit 1
   fi
 done
+
+# Retrieve the current EC2 public IP using IMDSv2.
+# This avoids relying on a hardcoded IP or a paid Elastic IP.
+echo "Discovering current EC2 public IP..."
+
+IMDS_TOKEN=$(curl -fsS \
+  --connect-timeout 2 \
+  --max-time 5 \
+  -X PUT \
+  -H "X-aws-ec2-metadata-token-ttl-seconds: 21600" \
+  http://169.254.169.254/latest/api/token)
+
+if [[ -z "$IMDS_TOKEN" ]]; then
+  echo "ERROR: Could not obtain an EC2 metadata token."
+  exit 1
+fi
+
+PUBLIC_IP=$(curl -fsS \
+  --connect-timeout 2 \
+  --max-time 5 \
+  -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" \
+  http://169.254.169.254/latest/meta-data/public-ipv4)
+
+if [[ ! "$PUBLIC_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+  echo "ERROR: EC2 returned an invalid public IPv4 address."
+  exit 1
+fi
+
+IFS='.' read -r octet1 octet2 octet3 octet4 <<< "$PUBLIC_IP"
+
+for octet in "$octet1" "$octet2" "$octet3" "$octet4"; do
+  if (( 10#$octet > 255 )); then
+    echo "ERROR: EC2 returned an invalid public IPv4 address."
+    exit 1
+  fi
+done
+
+INGRESS_HOST="agribridge.${PUBLIC_IP}.nip.io"
+
+echo "Current public IP discovered successfully."
+echo "AgriBridge ingress hostname: ${INGRESS_HOST}"
+
+# Wait for the K3s Kubernetes API to become ready.
+echo "Waiting for Kubernetes to become ready..."
+
+KUBERNETES_READY=false
+
+for attempt in {1..30}; do
+  if kubectl get nodes >/dev/null 2>&1; then
+    KUBERNETES_READY=true
+    break
+  fi
+
+  echo "Kubernetes is not ready yet (${attempt}/30). Retrying..."
+  sleep 10
+done
+
+if [[ "$KUBERNETES_READY" != "true" ]]; then
+  echo "ERROR: Kubernetes did not become ready within five minutes."
+  exit 1
+fi
+
+echo "Kubernetes is ready."
+
+# Install or upgrade cert-manager.
+echo "Installing cert-manager..."
+
+helm upgrade --install cert-manager \
+  oci://quay.io/jetstack/charts/cert-manager \
+  --namespace cert-manager \
+  --create-namespace \
+  --version v1.21.3 \
+  --set crds.enabled=true \
+  --wait \
+  --timeout 5m
+
+echo "Waiting for cert-manager deployments..."
+
+kubectl rollout status deployment/cert-manager \
+  --namespace cert-manager \
+  --timeout=180s
+
+kubectl rollout status deployment/cert-manager-webhook \
+  --namespace cert-manager \
+  --timeout=180s
+
+kubectl rollout status deployment/cert-manager-cainjector \
+  --namespace cert-manager \
+  --timeout=180s
+
+echo "cert-manager is ready."
 
 # Prepare a private temporary working directory for deployment secrets.
 WORK_DIR="$(mktemp -d)"
@@ -54,34 +145,36 @@ trap cleanup EXIT
 CHART_DIR="${PACKAGE_DIR}/charts/agribridge"
 POSTGRES_MANIFEST="${PACKAGE_DIR}/k8s/postgres.yaml"
 REDIS_MANIFEST="${PACKAGE_DIR}/k8s/redis.yaml"
+ISSUER_MANIFEST="${PACKAGE_DIR}/k8s/letsencrypt-staging-issuer.yaml"
 
 # Confirm that the expected deployment files exist.
 for file in \
   "$CHART_DIR/Chart.yaml" \
   "$CHART_DIR/values.yaml" \
   "$POSTGRES_MANIFEST" \
-  "$REDIS_MANIFEST"; do
+  "$REDIS_MANIFEST" \
+  "$ISSUER_MANIFEST"; do
   if [[ ! -f "$file" ]]; then
     echo "ERROR: Deployment package is missing: $file"
     exit 1
   fi
 done
 
-# Retrieve the application secrets directly from AWS Secrets Manager.
+# Retrieve application secrets from AWS Secrets Manager.
 echo "Retrieving application secrets..."
 
 SECRET_FILE="${WORK_DIR}/application-secrets.json"
 
 aws secretsmanager get-secret-value \
-  --secret-id "$SECRET_ID" \
-  --query SecretString \
+  --secret-id "agribridge/development/app" \
+  --query "SecretString" \
   --output text \
   --region "$AWS_REGION" \
   > "$SECRET_FILE"
 
 chmod 600 "$SECRET_FILE"
 
-# Validate the required secret fields without displaying their values.
+# Validate required secret fields without displaying their values.
 jq -e '
   (.PGPASSWORD | type) == "string" and
   (.PGPASSWORD | length) > 0 and
@@ -173,7 +266,20 @@ kubectl rollout status deployment/agribridge-redis \
   --namespace "$NAMESPACE" \
   --timeout=120s
 
-# Deploy the AgriBridge application using the immutable Git SHA images.
+# Create the Let's Encrypt staging ClusterIssuer.
+echo "Applying Let's Encrypt staging ClusterIssuer..."
+
+kubectl apply -f "$ISSUER_MANIFEST"
+
+echo "Waiting for Let's Encrypt staging issuer..."
+
+kubectl wait \
+  --for=condition=Ready \
+  clusterissuer/letsencrypt-staging \
+  --timeout=120s
+
+# Deploy the AgriBridge application using immutable Git SHA images.
+# Override the ingress hostname with the current EC2 public IP.
 echo "Deploying AgriBridge application..."
 
 helm upgrade --install "$RELEASE_NAME" "$CHART_DIR" \
@@ -182,9 +288,11 @@ helm upgrade --install "$RELEASE_NAME" "$CHART_DIR" \
   --set-string api.image.tag="$IMAGE_TAG" \
   --set-string web.image.repository="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/agribridge-web" \
   --set-string web.image.tag="$IMAGE_TAG" \
-  --set-string imagePullSecrets[0].name=ecr-registry \
+  --set-string 'imagePullSecrets[0].name=ecr-registry' \
+  --set-string ingress.host="$INGRESS_HOST" \
   --atomic \
   --wait \
   --timeout 5m
 
 echo "AgriBridge deployment completed successfully."
+echo "Application hostname: https://${INGRESS_HOST}"

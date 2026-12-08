@@ -77,10 +77,10 @@ resource "aws_iam_role_policy" "ec2_secrets_read" {
     Version = "2012-10-17"
     Statement = [
       {
+        Sid    = "ReadAgriBridgeApplicationSecrets"
         Effect = "Allow"
         Action = [
-          "secretsmanager:GetSecretValue",
-          "secretsmanager:DescribeSecret"
+          "secretsmanager:GetSecretValue"
         ]
         Resource = aws_secretsmanager_secret.app.arn
       }
@@ -148,6 +148,43 @@ resource "aws_iam_role_policy" "github_ssm_deploy" {
         Action = [
           "ssm:GetCommandInvocation"
         ]
+        Resource = "*"
+      }
+    ]
+  })
+}
+resource "aws_iam_role_policy" "github_ec2_start" {
+  name = "agribridge-development-ec2-start"
+  role = aws_iam_role.github_actions.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      merge(
+        {
+          Sid      = "StartAgriBridgeInstance"
+          Effect   = "Allow"
+          Action   = "ec2:StartInstances"
+          Resource = aws_instance.agribridge.arn
+        },
+        var.assessment_end_utc == null ? {} : {
+          Condition = {
+            DateLessThan = {
+              "aws:CurrentTime" = var.assessment_end_utc
+            }
+          }
+        }
+      ),
+      {
+        Sid      = "DescribeEC2Instances"
+        Effect   = "Allow"
+        Action   = "ec2:DescribeInstances"
+        Resource = "*"
+      },
+      {
+        Sid      = "CheckSSMManagedInstance"
+        Effect   = "Allow"
+        Action   = "ssm:DescribeInstanceInformation"
         Resource = "*"
       }
     ]

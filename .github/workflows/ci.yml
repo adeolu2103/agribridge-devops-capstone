@@ -116,9 +116,9 @@ jobs:
   deploy:
     name: Deploy AgriBridge to AWS
     needs: test-and-build
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
 
     permissions:
       contents: read
@@ -133,10 +133,11 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Validate deployment configuration
+      - name: Validate deployment configuration and optional assessment deadline
         env:
           AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
           EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+          ASSESSMENT_END_UTC: ${{ vars.ASSESSMENT_END_UTC }}
         run: |
           set -euo pipefail
 
@@ -150,6 +151,39 @@ jobs:
             exit 1
           fi
 
+          if [ -z "$ASSESSMENT_END_UTC" ]; then
+            echo "No assessment deadline configured."
+            echo "Proceeding with initial deployment."
+            exit 0
+          fi
+
+          if ! [[ "$ASSESSMENT_END_UTC" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; then
+            echo "ERROR: ASSESSMENT_END_UTC must use YYYY-MM-DDTHH:MM:SSZ format."
+            exit 1
+          fi
+
+          if ! END_TIMESTAMP=$(date -u -d "$ASSESSMENT_END_UTC" +%s 2>/dev/null); then
+            echo "ERROR: ASSESSMENT_END_UTC is not a valid date and time."
+            exit 1
+          fi
+
+          NORMALISED_TIMESTAMP=$(date -u -d "@$END_TIMESTAMP" +'%Y-%m-%dT%H:%M:%SZ')
+
+          if [ "$NORMALISED_TIMESTAMP" != "$ASSESSMENT_END_UTC" ]; then
+            echo "ERROR: ASSESSMENT_END_UTC is not a valid UTC date and time."
+            exit 1
+          fi
+
+          CURRENT_TIMESTAMP=$(date -u +%s)
+          REMAINING_SECONDS=$((END_TIMESTAMP - CURRENT_TIMESTAMP))
+
+          if (( REMAINING_SECONDS < 3600 )); then
+            echo "ERROR: Less than 60 minutes remain before the assessment shutdown."
+            exit 1
+          fi
+
+          echo "Assessment deadline is valid."
+
       - name: Configure AWS credentials using GitHub OIDC
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -160,6 +194,11 @@ jobs:
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
+      - name: Set deployment build metadata
+        id: deploy_metadata
+        run: |
+          echo "build_date=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
+
       - name: Build and push API image
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
@@ -168,6 +207,7 @@ jobs:
           docker build \
             --build-arg APP_VERSION=1.0.0 \
             --build-arg GIT_SHA="$IMAGE_TAG" \
+            --build-arg BUILD_DATE="${{ steps.deploy_metadata.outputs.build_date }}" \
             --build-arg IMAGE_TAG="$IMAGE_TAG" \
             -t "$REGISTRY/agribridge-api:$IMAGE_TAG" \
             ./api
@@ -182,6 +222,7 @@ jobs:
           docker build \
             --build-arg APP_VERSION=1.0.0 \
             --build-arg GIT_SHA="$IMAGE_TAG" \
+            --build-arg BUILD_DATE="${{ steps.deploy_metadata.outputs.build_date }}" \
             --build-arg IMAGE_TAG="$IMAGE_TAG" \
             -t "$REGISTRY/agribridge-web:$IMAGE_TAG" \
             ./web
@@ -195,6 +236,7 @@ jobs:
           cp -a charts/agribridge deployment-package/charts/
           cp k8s/postgres.yaml deployment-package/k8s/
           cp k8s/redis.yaml deployment-package/k8s/
+          cp k8s/letsencrypt-staging-issuer.yaml deployment-package/k8s/
           cp terraform/deploy.sh deployment-package/
 
           tar -czf agribridge-deploy.tar.gz -C deployment-package .
@@ -204,6 +246,67 @@ jobs:
           aws s3 cp agribridge-deploy.tar.gz \
             "s3://${S3_BUCKET}/deployment-artifacts/${GITHUB_SHA}/agribridge-deploy.tar.gz" \
             --region "$AWS_REGION"
+
+      - name: Start EC2 and wait for SSM
+        env:
+          EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+        run: |
+          set -euo pipefail
+
+          INSTANCE_STATE=$(aws ec2 describe-instances \
+            --instance-ids "$EC2_INSTANCE_ID" \
+            --region "$AWS_REGION" \
+            --query "Reservations[0].Instances[0].State.Name" \
+            --output text)
+
+          echo "Current EC2 state: $INSTANCE_STATE"
+
+          case "$INSTANCE_STATE" in
+            stopped)
+              echo "Starting stopped EC2 instance..."
+              aws ec2 start-instances \
+                --instance-ids "$EC2_INSTANCE_ID" \
+                --region "$AWS_REGION"
+              ;;
+            running)
+              echo "EC2 is already running. No start required."
+              ;;
+            *)
+              echo "ERROR: EC2 is in unexpected state: $INSTANCE_STATE"
+              exit 1
+              ;;
+          esac
+
+          echo "Waiting for EC2 to reach running state..."
+          aws ec2 wait instance-running \
+            --instance-ids "$EC2_INSTANCE_ID" \
+            --region "$AWS_REGION"
+
+          echo "Waiting for SSM to report the instance online..."
+          SSM_READY=false
+
+          for attempt in {1..30}; do
+            STATUS=$(aws ssm describe-instance-information \
+              --filters "Key=InstanceIds,Values=$EC2_INSTANCE_ID" \
+              --region "$AWS_REGION" \
+              --query "InstanceInformationList[0].PingStatus" \
+              --output text)
+
+            if [ "$STATUS" = "Online" ]; then
+              SSM_READY=true
+              break
+            fi
+
+            echo "SSM status: $STATUS. Retrying ($attempt/30)..."
+            sleep 10
+          done
+
+          if [ "$SSM_READY" != "true" ]; then
+            echo "ERROR: EC2 did not become available through SSM within five minutes."
+            exit 1
+          fi
+
+          echo "EC2 is running and SSM is online."
 
       - name: Start deployment through SSM
         id: ssm
@@ -226,7 +329,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          for attempt in {1..90}; do
+          for attempt in {1..210}; do
             STATUS=$(aws ssm get-command-invocation \
               --command-id "$COMMAND_ID" \
               --instance-id "$EC2_INSTANCE_ID" \
@@ -254,5 +357,5 @@ jobs:
             sleep 10
           done
 
-          echo "ERROR: Deployment did not finish within 15 minutes."
+          echo "ERROR: Deployment did not finish within 35 minutes."
           exit 1

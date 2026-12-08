@@ -38,7 +38,7 @@ api:
     TOKEN_TTL_SECONDS: "28800"
     COOKIE_NAME: agribridge_session
     BCRYPT_ROUNDS: "12"
-    RUN_MIGRATIONS: "false"
+    RUN_MIGRATIONS: "true"
     SEED_DEMO_DATA: "false"
     COOKIE_SECURE: "true"
   secret:
@@ -58,8 +58,12 @@ web:
 ingress:
   enabled: true
   className: traefik
-  host: agribridge.local
-  annotations: {}
+  host: agribridge.invalid
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-staging
+  tls:
+    enabled: true
+    secretName: agribridge-tls
 
 resources:
   api: {}

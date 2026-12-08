@@ -1,4 +1,3 @@
-
 #!/bin/bash
 
 set -Eeuo pipefail
@@ -14,7 +13,7 @@ HELM_VERSION="4.3.2"
 INSTALL_K3S_VERSION="v1.34.13+k3s1"
 
 # Install the utilities required by the deployment process.
-dnf install -y curl jq tar gzip unzip
+dnf install -y curl-minimal jq tar gzip unzip
 
 # Create a temporary working directory and remove it on exit.
 WORK_DIR="$(mktemp -d)"
@@ -72,6 +71,15 @@ helm version --short
 
 # Confirm the expected Helm version was installed.
 helm version --short | grep -q "^v${HELM_VERSION}"
+
+# Enable Kubernetes Secrets encryption at rest.
+install -d -m 0755 /etc/rancher/k3s
+
+cat > /etc/rancher/k3s/config.yaml <<'EOF'
+secrets-encryption: true
+EOF
+
+chmod 600 /etc/rancher/k3s/config.yaml
 
 # Pin the K3s release for reproducible deployments.
 export INSTALL_K3S_VERSION

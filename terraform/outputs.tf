@@ -17,3 +17,8 @@ output "deployment_artifacts_bucket" {
   description = "S3 bucket containing versioned AgriBridge deployment packages."
   value       = "agribridge-tf-state-9a1002e8-eu-west-2"
 }
+
+output "agribridge_ec2_public_ip" {
+  description = "Public IP address of the AgriBridge server."
+  value       = aws_instance.agribridge.public_ip
+}
