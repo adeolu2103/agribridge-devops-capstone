@@ -22,7 +22,7 @@ resource "aws_iam_role" "github_actions" {
         Condition = {
           StringEquals = {
             "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-            "token.actions.githubusercontent.com:sub" = "repo:adeolu2103/agribridge-devops-capstone:ref:refs/heads/main"
+            "token.actions.githubusercontent.com:sub" = "repo:adeolu2103@178633581/agribridge-devops-capstone@1482383173:ref:refs/heads/main"
           }
         }
       }
@@ -56,6 +56,7 @@ resource "aws_iam_role_policy" "github_ecr_push" {
         Sid    = "PushAgriBridgeImages"
         Effect = "Allow"
         Action = [
+          "ecr:BatchGetImage",
           "ecr:BatchCheckLayerAvailability",
           "ecr:CompleteLayerUpload",
           "ecr:InitiateLayerUpload",
