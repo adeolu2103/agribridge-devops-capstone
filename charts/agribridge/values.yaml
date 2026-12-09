@@ -60,7 +60,7 @@ ingress:
   className: traefik
   host: agribridge.invalid
   annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-staging
+    cert-manager.io/cluster-issuer: letsencrypt-production
   tls:
     enabled: true
     secretName: agribridge-tls

@@ -237,6 +237,7 @@ jobs:
           cp k8s/postgres.yaml deployment-package/k8s/
           cp k8s/redis.yaml deployment-package/k8s/
           cp k8s/letsencrypt-staging-issuer.yaml deployment-package/k8s/
+          cp k8s/letsencrypt-production-issuer.yaml deployment-package/k8s/
           cp terraform/deploy.sh deployment-package/
 
           tar -czf agribridge-deploy.tar.gz -C deployment-package .

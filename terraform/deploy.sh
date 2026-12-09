@@ -145,7 +145,7 @@ trap cleanup EXIT
 CHART_DIR="${PACKAGE_DIR}/charts/agribridge"
 POSTGRES_MANIFEST="${PACKAGE_DIR}/k8s/postgres.yaml"
 REDIS_MANIFEST="${PACKAGE_DIR}/k8s/redis.yaml"
-ISSUER_MANIFEST="${PACKAGE_DIR}/k8s/letsencrypt-staging-issuer.yaml"
+ISSUER_MANIFEST="${PACKAGE_DIR}/k8s/letsencrypt-production-issuer.yaml"
 
 # Confirm that the expected deployment files exist.
 for file in \
@@ -266,16 +266,16 @@ kubectl rollout status deployment/agribridge-redis \
   --namespace "$NAMESPACE" \
   --timeout=120s
 
-# Create the Let's Encrypt staging ClusterIssuer.
-echo "Applying Let's Encrypt staging ClusterIssuer..."
+# Create the Let's Encrypt production ClusterIssuer.
+echo "Applying Let's Encrypt production ClusterIssuer..."
 
 kubectl apply -f "$ISSUER_MANIFEST"
 
-echo "Waiting for Let's Encrypt staging issuer..."
+echo "Waiting for Let's Encrypt production issuer..."
 
 kubectl wait \
   --for=condition=Ready \
-  clusterissuer/letsencrypt-staging \
+  clusterissuer/letsencrypt-production \
   --timeout=120s
 
 # Deploy the AgriBridge application using immutable Git SHA images.
