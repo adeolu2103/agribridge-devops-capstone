@@ -1,10 +1,13 @@
 
-data "aws_ssm_parameter" "amazon_linux_2023" {
-  name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
+variable "amazon_linux_2023_ami" {
+  description = "Pinned Amazon Linux 2023 AMI ID for the existing AgriBridge server."
+  type        = string
+  default     = "ami-0a1a30e5973328b45"
+  sensitive   = true
 }
 
 resource "aws_instance" "agribridge" {
-  ami                                  = data.aws_ssm_parameter.amazon_linux_2023.value
+  ami                                  = var.amazon_linux_2023_ami
   instance_type                        = "t3.medium"
   instance_initiated_shutdown_behavior = "stop"
   subnet_id                            = aws_subnet.public.id

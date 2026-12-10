@@ -4,15 +4,15 @@ A marketplace connecting Nigerian smallholder farmers to institutional grain buy
 Farmers list harvested lots; buyers browse, filter and place orders against them; both
 sides track those orders through a lifecycle.
 
-This repository contains the AgriBridge application and its DevOps implementation, including Docker packaging, Docker Compose, Kubernetes manifests, a Helm chart, CI workflow configuration, monitoring configuration and Terraform remote-state setup.
+This repository contains the AgriBridge application and its DevOps implementation, including Docker packaging, Docker Compose, Kubernetes manifests, a Helm chart, GitHub Actions CI/CD, monitoring configuration and Terraform-managed AWS infrastructure.
 
-The local development and deployment environment has been implemented and tested. The API and web application run in Docker Compose and a local Kubernetes cluster. API health and readiness checks, database and cache connectivity, Helm chart validation, and monitoring components have been verified.
+**Implementation status:** The application has been deployed to AWS through an automated GitHub Actions workflow. The implementation includes Terraform-managed infrastructure, Amazon ECR image repositories, AWS Secrets Manager integration, an EC2-hosted K3s environment, Helm-based application deployment and externally accessible HTTPS ingress.
 
-**Outstanding implementation work:** AWS application infrastructure provisioning, ECR image publishing, AWS Secrets Manager integration, automated AWS deployment and functional external Ingress routing remain incomplete.
+The deployment uses GitHub Actions with AWS OIDC authentication rather than long-lived AWS credentials. Application secrets are held in AWS Secrets Manager and made available to the application at runtime. Production application health, readiness, version information, image identity, HTTPS access and supporting infrastructure have been verified.
 
-The Terraform configuration currently establishes the AWS provider and remote S3 state backend; it does not yet provision the application infrastructure. The GitHub Actions workflow has been written, but a successful remote workflow run has not yet been demonstrated.
+The local development environment has also been tested using Docker Compose and a local Kubernetes cluster. Additional verification includes PostgreSQL persistence, database backup and restore, degraded-cache behaviour, monitoring and an isolated Helm rollback demonstration.
 
-The sections below retain the original application requirements and project objectives. They should be read alongside the implementation status above.
+The sections below retain the original application requirements and project objectives. They describe the intended assessment criteria and should be read alongside the implementation and verification evidence in this repository.
 
 ---
 
@@ -28,7 +28,7 @@ Two independent components, each with its own dependency manifest and its own li
 `api/` requires Node.js 20.11.0 or newer, declared in its manifest. Both components carry
 a lockfile; reproducible dependency resolution is expected of you.
 
-The repository includes Dockerfiles, Docker Compose configuration, Kubernetes manifests, a Helm chart, a GitHub Actions CI workflow and monitoring configuration. The Terraform directory currently configures the AWS provider and remote S3 state backend; application infrastructure resources have not yet been defined. These artifacts form the current DevOps implementation, with outstanding work described above.
+The repository includes Dockerfiles, Docker Compose configuration, Kubernetes manifests, a Helm chart, a GitHub Actions CI/CD workflow, monitoring configuration and Terraform infrastructure definitions. Terraform provisions the AWS environment and maintains remote state in an encrypted S3 backend with state locking. The implementation and its verification evidence are described throughout this repository.
 
 ---
 
