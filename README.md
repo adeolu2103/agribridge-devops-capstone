@@ -10,7 +10,7 @@ This repository contains the AgriBridge application and its DevOps implementatio
 
 The deployment uses GitHub Actions with AWS OIDC authentication rather than long-lived AWS credentials. Application secrets are held in AWS Secrets Manager and made available to the application at runtime. Production application health, readiness, version information, image identity, HTTPS access and supporting infrastructure have been verified.
 
-The local development environment has also been tested using Docker Compose and a local Kubernetes cluster. Additional verification includes PostgreSQL persistence, database backup and restore, degraded-cache behaviour, monitoring and an isolated Helm rollback demonstration.
+The local development environment has also been tested using Docker Compose and a local Kubernetes cluster. Additional verification includes PostgreSQL persistence, database backup and restore, degraded-cache behaviour, local monitoring configuration and an isolated Helm rollback demonstration.
 
 The sections below retain the original application requirements and project objectives. They describe the intended assessment criteria and should be read alongside the implementation and verification evidence in this repository.
 
@@ -28,7 +28,7 @@ Two independent components, each with its own dependency manifest and its own li
 `api/` requires Node.js 20.11.0 or newer, declared in its manifest. Both components carry
 a lockfile; reproducible dependency resolution is expected of you.
 
-The repository includes Dockerfiles, Docker Compose configuration, Kubernetes manifests, a Helm chart, a GitHub Actions CI/CD workflow, monitoring configuration and Terraform infrastructure definitions. Terraform provisions the AWS environment and maintains remote state in an encrypted S3 backend with state locking. The implementation and its verification evidence are described throughout this repository.
+The repository includes Dockerfiles, Docker Compose configuration, Kubernetes manifests, a Helm chart, a GitHub Actions CI/CD workflow, monitoring configuration and Terraform infrastructure definitions. Terraform provisions and manages the AWS application infrastructure and uses a pre-existing encrypted S3 bucket backend with state locking for remote state. The implementation and its verification evidence are described throughout this repository.
 
 ---
 
@@ -414,6 +414,8 @@ and as build information in the metrics.
 | `BUILD_DATE` | when it was built |
 | `IMAGE_TAG` | the tag it was published under |
 
+The CI workflow and deployment job independently build images using the same commit SHA and image tag. The deployment job therefore identifies the same source commit, although its build timestamp may differ from the earlier test/build job.
+
 These let anyone answer "which commit is actually running?" in one request. You should be
 able to walk the chain — commit, to artifact, to release, to running instance — without
 guessing. Expect to be asked.
@@ -485,3 +487,90 @@ The tooling is fixed: Terraform, Helm, Docker Compose and GitHub Actions, as set
 §4. Everything else — the topology, the platform, how you cut the environments, what you
 run where — is yours to choose, and yours to justify. A defensible simple design beats an
 impressive one you cannot explain.
+
+## 7. Implementation status and verification evidence
+
+This section records the implementation delivered in this repository and the verification performed during the project. It distinguishes working functionality from requirements that have only been partially demonstrated. The original assessment objectives in Section 6 remain unchanged.
+
+### 7.1 Implemented and verified
+
+The following capabilities have been implemented and supported by project verification:
+
+- **AWS infrastructure:** Terraform manages the application VPC, networking, EC2 compute instance, security group, ECR repositories, IAM roles and policies, GitHub OIDC integration, AWS Secrets Manager resources and the assessment shutdown schedule.
+- **Automated deployment:** GitHub Actions runs the test and build workflow and, following successful checks, builds and publishes API and web images to ECR. It packages the deployment files, uploads them to S3 and initiates deployment through AWS Systems Manager (SSM).
+- **Production HTTPS:** The application is accessible through HTTPS using a production Let's Encrypt certificate.
+- **Application versioning:** The API and web images are tagged using the Git commit SHA. The live web `/version` endpoint was verified against the latest deployment commit.
+- **Secrets management:** `PGPASSWORD`, `JWT_SECRET` and `SEED_PASSWORD` are managed through AWS Secrets Manager and supplied to the application at runtime through Kubernetes Secrets. Terraform manages the secret version without placing the secret values in the repository.
+- **PostgreSQL persistence:** PostgreSQL uses persistent Kubernetes storage. Persistence across a restart was demonstrated.
+- **Database backup and restore:** A backup was restored into a separate database and the resulting table counts were compared with the original.
+- **Redis resilience:** The API's degraded behaviour when Redis is unavailable was demonstrated, including readiness information and cache status.
+- **Automated quality checks:** The GitHub Actions workflow successfully completed API and web linting, API unit and integration tests, web tests, coverage checks and application builds.
+- **No SSH deployment requirement:** The AWS deployment process uses GitHub Actions OIDC and SSM rather than SSH access to the EC2 instance.
+- **Assessment shutdown:** An enabled AWS EventBridge Scheduler schedule was verified to stop the EC2 instance at the configured assessment deadline. It stops rather than terminates the instance.
+
+### 7.2 Local environment and deployment verification
+
+Docker Compose provides a local environment containing the API, web application, PostgreSQL and Redis. The Compose configuration also includes Prometheus, Grafana, Loki and Alloy for local monitoring and logging.
+
+The following additional demonstrations were completed:
+
+- PostgreSQL persistence after restart.
+- PostgreSQL backup and restore verification.
+- API degraded-cache behaviour when Redis is unavailable.
+- Local Grafana cache metrics.
+- An isolated Helm rollback demonstration in a local Kubernetes namespace.
+
+The Helm rollback demonstration verifies Helm's rollback mechanics in an isolated environment. It was not a forced production deployment failure or a rollback of the live AWS release.
+
+### 7.3 Implementation limitations and assessment qualifications
+
+The following distinctions are important when interpreting the implementation against Section 6:
+
+1. **Infrastructure provisioning:** Terraform manages the core AWS infrastructure, but PostgreSQL and Redis are deployed as Kubernetes workloads through separate manifests during the deployment process. They are not independently provisioned as Terraform resources. The DNS hostname uses nip.io rather than a Terraform-managed DNS zone. The encrypted S3 Terraform backend bucket already existed before this project configuration.
+
+2. **Helm chart scope:** The chart deploys the API and web components. PostgreSQL and Redis manifests are applied separately. API probes are configured in the chart, but equivalent probes are not currently configured for the web deployment.
+
+3. **Multiple environments:** The project demonstrates a production-style AWS deployment and a separate local development environment. It does not demonstrate the same published image artifacts being promoted through multiple independently provisioned AWS environments.
+
+4. **Image promotion:** The CI test/build job and deployment job independently build images using the same Git commit SHA and image tag. The deployment job does not promote the exact image artifacts produced by the earlier job; build timestamps may therefore differ.
+
+5. **Terraform outputs and pipeline integration:** Terraform exposes important infrastructure outputs, but the GitHub Actions workflow still uses some separately configured or hardcoded infrastructure values rather than consuming all required values directly from Terraform outputs.
+
+6. **Monitoring:** Prometheus, Grafana, Loki and Alloy are configured in the local Compose environment. Local cache metrics and degraded-cache behaviour were demonstrated. Deployment of this complete monitoring stack into AWS has not been demonstrated.
+
+7. **Version verification:** The latest live web version endpoint was verified against the latest deployment commit. The API version endpoint was verified during an earlier deployment, but its version response was not independently re-verified against the latest commit.
+
+8. **Rollback:** Helm rollback was demonstrated in an isolated local Kubernetes environment. The production deployment script uses Helm's atomic upgrade behaviour, but a deliberately induced production deployment failure and recovery were not tested.
+
+These limitations are recorded to distinguish implemented and demonstrated functionality from capabilities that remain outside the verified project scope.
+
+### 7.4 Evidence register
+
+The assessment evidence folder contains the following screenshots:
+
+| Evidence | Description |
+|---|---|
+| 01 | GitHub Actions deployment |
+| 02 | Production HTTPS secure connection |
+| 03 | Production TLS certificate |
+| 04 | AgriBridge production login |
+| 05 | AWS deployment success log |
+| 06 | Grafana cache metrics |
+| 07 | Degraded-cache demonstration |
+| 08 | PostgreSQL persistence after restart |
+| 09 | PostgreSQL backup and restore verification |
+| 10 | Production image and version verification |
+| 11 | Production version endpoint verification |
+| 12 | Isolated Helm rollback demonstration |
+| 13 | GitHub Actions CI success after final Terraform updates |
+| 14 | AWS assessment shutdown schedule |
+| 15 | Latest GitHub Actions test/build and AWS deployment success |
+| 16 | Latest live production web version endpoint |
+
+### 7.5 Final implementation statement
+
+AgriBridge demonstrates a working application and an automated deployment to AWS using Terraform-managed infrastructure, GitHub Actions, AWS OIDC, ECR, SSM, Kubernetes and Helm.
+
+The project also demonstrates application testing, runtime secrets management, production HTTPS, PostgreSQL persistence, backup and restore, cache degradation handling and an assessment shutdown schedule.
+
+The implementation is not claimed to satisfy every original assessment objective in full. The qualifications above identify the areas that were partially implemented or not independently demonstrated.
